@@ -11,130 +11,72 @@ struct MenuBarView: View {
     @State private var activeTab: MainWindowSection = .services
 
     var body: some View {
-        ZStack {
-            M3AmbientBackground()
-
-            VStack(alignment: .leading, spacing: 0) {
-                // 顶栏：模块切换与状态概览
-                HStack(spacing: 8) {
-                    HStack(spacing: 2) {
-                        menuTabButton(
-                            section: .services,
-                            title: L("服务", "Services"),
-                            icon: "server.rack",
-                            count: store.services.count
-                        )
-                        menuTabButton(
-                            section: .tasks,
-                            title: L("任务", "Tasks"),
-                            icon: "clock.badge.checkmark",
-                            count: store.scheduledTasks.count
-                        )
-                    }
-                    .padding(2.5)
-                    .background(ProTheme.innerContainerFill(colorScheme: colorScheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-
-                    Spacer()
-
-                    if activeTab == .services {
-                        let runningCount = store.services.filter { supervisor.statuses[$0.id] == .running }.count
-                        Text(L("\(runningCount)/\(store.services.count) 运行中", "\(runningCount)/\(store.services.count) running"))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
-
-                        Button(action: { Task { await supervisor.probeAllServices() } }) {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.plain)
-                        .help(L("重新检测状态", "Refresh Status"))
-                    } else {
-                        let enabledCount = store.scheduledTasks.filter(\.enabled).count
-                        Text(L("\(enabledCount)/\(store.scheduledTasks.count) 已启用", "\(enabledCount)/\(store.scheduledTasks.count) enabled"))
-                            .font(.caption2.weight(.semibold))
-                            .foregroundColor(.secondary)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2.5)
-                            .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            // 顶栏：模块切换与状态概览
+            HStack(spacing: 8) {
+                HStack(spacing: 2) {
+                    menuTabButton(
+                        section: .services,
+                        title: L("服务", "Services"),
+                        icon: "server.rack",
+                        count: store.services.count
+                    )
+                    menuTabButton(
+                        section: .tasks,
+                        title: L("任务", "Tasks"),
+                        icon: "clock.badge.checkmark",
+                        count: store.scheduledTasks.count
+                    )
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-                .proBar()
+                .padding(2.5)
+                .background(ProTheme.innerContainerFill(colorScheme: colorScheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                Spacer()
+
+                if activeTab == .services {
+                    let runningCount = store.services.filter { supervisor.statuses[$0.id] == .running }.count
+                    Text(L("\(runningCount)/\(store.services.count) 运行中", "\(runningCount)/\(store.services.count) running"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
+
+                    Button(action: { Task { await supervisor.probeAllServices() } }) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("重新检测状态", "Refresh Status"))
+                } else {
+                    let enabledCount = store.scheduledTasks.filter(\.enabled).count
+                    Text(L("\(enabledCount)/\(store.scheduledTasks.count) 已启用", "\(enabledCount)/\(store.scheduledTasks.count) enabled"))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2.5)
+                        .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .proBar()
 
             Divider()
 
-            if activeTab == .services {
-            // 核心列表：每条服务独立一个 item
-            if store.services.isEmpty {
-                VStack(spacing: 6) {
-                    Text(L("尚未配置任何服务", "No services configured"))
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 24)
-            } else {
-                VStack(spacing: 8) {
-                    if store.groups.isEmpty {
-                        ForEach(store.services) { s in
-                            serviceItemView(s)
-                        }
+            // 中间列表区：两页共享稳定的高度上限并用 ScrollView 顶部对齐，
+            // 避免 macOS MenuBarExtra(.window) 切换标签时因窗口拒绝收缩而导致内容悬空或裁切
+            ScrollView {
+                Group {
+                    if activeTab == .services {
+                        servicesListView
                     } else {
-                        ForEach(store.groups) { group in
-                            let groupServices = store.services.filter { $0.groupId == group.id }
-                            if !groupServices.isEmpty {
-                                HStack(spacing: 5) {
-                                    Image(systemName: group.icon.isEmpty ? "folder" : group.icon)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundColor(.accentColor)
-                                    Text(group.name)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                    let running = groupServices.filter { supervisor.statuses[$0.id] == .running }.count
-                                    Text("\(running)/\(groupServices.count)")
-                                        .font(.system(size: 9, weight: .medium, design: .monospaced))
-                                        .foregroundColor(.secondary)
-                                }
-                                .padding(.top, 4)
-                                .padding(.horizontal, 4)
-
-                                ForEach(groupServices) { s in
-                                    serviceItemView(s)
-                                }
-                            }
-                        }
-
-                        let knownGroupIds = Set(store.groups.map(\.id))
-                        let ungrouped = store.services.filter { $0.groupId == nil || !knownGroupIds.contains($0.groupId!) }
-                        if !ungrouped.isEmpty {
-                            HStack(spacing: 5) {
-                                Image(systemName: "tray")
-                                    .font(.system(size: 10, weight: .semibold))
-                                    .foregroundColor(.secondary)
-                                Text(L("未分组", "Ungrouped"))
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(.secondary)
-                                Spacer()
-                            }
-                            .padding(.top, 4)
-                            .padding(.horizontal, 4)
-
-                            ForEach(ungrouped) { s in
-                                serviceItemView(s)
-                            }
-                        }
+                        scheduledTasksListView
                     }
                 }
-                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
             }
-            } else {
-                scheduledTasksListView
-            }
+            .frame(height: listAreaHeight)
 
             Divider()
 
@@ -158,9 +100,108 @@ struct MenuBarView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .proBar()
-            }
         }
         .frame(width: 385)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(ProTheme.surfaceBase(colorScheme: colorScheme).ignoresSafeArea())
+    }
+
+    private var listAreaHeight: CGFloat {
+        let maxHeight: CGFloat = 380
+        let serviceRowHeight: CGFloat = 64
+        let taskRowHeight: CGFloat = 64
+
+        let serviceGroupHeaders: Int = {
+            guard !store.groups.isEmpty else { return 0 }
+            let knownGroupIds = Set(store.groups.map(\.id))
+            let nonEmptyGroups = store.groups.filter { g in
+                store.services.contains(where: { $0.groupId == g.id })
+            }.count
+            let hasUngrouped = store.services.contains { $0.groupId == nil || !knownGroupIds.contains($0.groupId!) }
+            return nonEmptyGroups + (hasUngrouped ? 1 : 0)
+        }()
+
+        let servicesHeight: CGFloat = store.services.isEmpty
+            ? 84
+            : min(maxHeight, CGFloat(store.services.count) * serviceRowHeight + CGFloat(serviceGroupHeaders) * 26 + 24)
+
+        let tasksHeight: CGFloat = store.scheduledTasks.isEmpty
+            ? 96
+            : min(maxHeight, CGFloat(store.scheduledTasks.count) * taskRowHeight + 24)
+
+        return max(servicesHeight, tasksHeight)
+    }
+
+    @ViewBuilder
+    private var servicesListView: some View {
+        if store.services.isEmpty {
+            VStack(spacing: 6) {
+                Text(L("尚未配置任何服务", "No services configured"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+        } else {
+            servicesListContent
+                .padding(12)
+        }
+    }
+
+    @ViewBuilder
+    private var servicesListContent: some View {
+        VStack(spacing: 8) {
+            if store.groups.isEmpty {
+                ForEach(store.services) { s in
+                    serviceItemView(s)
+                }
+            } else {
+                ForEach(store.groups) { group in
+                    let groupServices = store.services.filter { $0.groupId == group.id }
+                    if !groupServices.isEmpty {
+                        HStack(spacing: 5) {
+                            Image(systemName: group.icon.isEmpty ? "folder" : group.icon)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundColor(.accentColor)
+                            Text(group.name)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            let running = groupServices.filter { supervisor.statuses[$0.id] == .running }.count
+                            Text("\(running)/\(groupServices.count)")
+                                .font(.system(size: 9, weight: .medium, design: .monospaced))
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.top, 4)
+                        .padding(.horizontal, 4)
+
+                        ForEach(groupServices) { s in
+                            serviceItemView(s)
+                        }
+                    }
+                }
+
+                let knownGroupIds = Set(store.groups.map(\.id))
+                let ungrouped = store.services.filter { $0.groupId == nil || !knownGroupIds.contains($0.groupId!) }
+                if !ungrouped.isEmpty {
+                    HStack(spacing: 5) {
+                        Image(systemName: "tray")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        Text(L("未分组", "Ungrouped"))
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    .padding(.top, 4)
+                    .padding(.horizontal, 4)
+
+                    ForEach(ungrouped) { s in
+                        serviceItemView(s)
+                    }
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -266,9 +307,7 @@ struct MenuBarView: View {
     private func menuTabButton(section: MainWindowSection, title: String, icon: String, count: Int) -> some View {
         let selected = activeTab == section
         Button(action: {
-            withAnimation(.easeOut(duration: 0.14)) {
-                activeTab = section
-            }
+            activeTab = section
         }) {
             HStack(spacing: 4) {
                 Image(systemName: icon)
@@ -308,23 +347,13 @@ struct MenuBarView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 24)
-        } else if store.scheduledTasks.count <= 6 {
+        } else {
             VStack(spacing: 8) {
                 ForEach(store.scheduledTasks) { task in
                     taskItemView(task)
                 }
             }
             .padding(12)
-        } else {
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(store.scheduledTasks) { task in
-                        taskItemView(task)
-                    }
-                }
-                .padding(12)
-            }
-            .frame(height: 360)
         }
     }
 
