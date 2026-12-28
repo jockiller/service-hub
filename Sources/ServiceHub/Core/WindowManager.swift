@@ -1,10 +1,16 @@
 import SwiftUI
 import AppKit
 
+public enum MainWindowSection: String, CaseIterable, Sendable {
+    case services = "services"
+    case tasks = "tasks"
+}
+
 @MainActor
-public final class WindowManager: NSObject, NSWindowDelegate {
+public final class WindowManager: NSObject, NSWindowDelegate, ObservableObject {
     public static let shared = WindowManager()
 
+    @Published public var activeSection: MainWindowSection = .services
     public private(set) var mainWindow: NSWindow?
     private var windowCloseObserver: NSObjectProtocol?
 
@@ -108,7 +114,10 @@ public final class WindowManager: NSObject, NSWindowDelegate {
     }
 
     /// 彻底唤起并置顶主控制面板窗口（参考 gpt-load-mac：收起菜单栏弹窗、切到 .regular 显示 Dock、延后一拍激活置顶）
-    public func openMainWindow() {
+    public func openMainWindow(section: MainWindowSection? = nil) {
+        if let section {
+            self.activeSection = section
+        }
         let window = mainWindow ?? makeMainWindow()
 
         // 菜单栏面板不会因为本 App 的另一个窗口变成前台而自动收起，手动收掉

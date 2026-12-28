@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         installWorkspacePowerOffObserver()
         MainActor.assumeIsolated {
             WindowManager.shared.syncActivationPolicy()
+            TaskScheduler.shared.start()
             if !AppSettings.shared.showMenuBarIcon {
                 WindowManager.shared.openMainWindow()
             }
@@ -75,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 AppLogger.log("[App] 收到系统会话退出事件 (reason=\(Self.fourCharString(quitReason)))，直接退出")
             }
             shuttingDown = true
+            TaskScheduler.shared.stop()
             CloudflareTunnelManager.shared.stopAllTunnels()
             return .terminateNow
         }
@@ -117,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppLogger.log("[App] 收到系统关机/重启/注销通知 (willPowerOffNotification)，跳过退出确认")
         }
         delegate.isSystemPoweringOff = true
+        TaskScheduler.shared.stop()
         CloudflareTunnelManager.shared.stopAllTunnels()
         if delegate.isShowingQuitAlert {
             NSApp.abortModal()
@@ -170,6 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let tunnelCount = ServiceStore.shared.services.filter {
             CloudflareTunnelManager.shared.isTunnelActive(for: $0.id)
         }.count
+        let enabledTaskCount = ServiceStore.shared.scheduledTasks.filter { $0.enabled }.count
+        let runningTaskCount = TaskScheduler.shared.runningTaskIds.count
 
         let prompt = QuitPrompt(
             hasOpenWindow: hasMainWindow || hasOtherWindow,
@@ -177,7 +182,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showMenuBarIcon: AppSettings.shared.showMenuBarIcon,
             runningCount: runningCount,
             busyCount: busyCount,
-            tunnelCount: tunnelCount
+            tunnelCount: tunnelCount,
+            enabledTaskCount: enabledTaskCount,
+            runningTaskCount: runningTaskCount
         )
 
         let alert = NSAlert()
@@ -333,30 +340,39 @@ struct QuitPrompt: Equatable {
         showMenuBarIcon: Bool,
         runningCount: Int,
         busyCount: Int,
-        tunnelCount: Int
+        tunnelCount: Int,
+        enabledTaskCount: Int = 0,
+        runningTaskCount: Int = 0
     ) {
         title = L("要退出 ServiceHub 吗？", "Quit ServiceHub?")
         let quitTitle = L("退出 ServiceHub", "Quit ServiceHub")
-        let busyPrefix = busyCount > 0
-            ? L("当前有 \(busyCount) 个服务正在执行启停或操作，退出可能会中断该操作。\n\n",
-                "\(busyCount) service(s) currently have an operation in progress. Quitting may interrupt it.\n\n")
+        let totalBusy = busyCount + runningTaskCount
+        let busyPrefix = totalBusy > 0
+            ? L("当前有 \(totalBusy) 个服务或定时任务正在执行操作，退出可能会中断它们。\n\n",
+                "\(totalBusy) service(s) or scheduled task(s) are currently running. Quitting may interrupt them.\n\n")
             : ""
 
+        var activePartsZh: [String] = []
+        var activePartsEn: [String] = []
+        if runningCount > 0 {
+            activePartsZh.append("停止对 \(runningCount) 个运行中服务的守护监控")
+            activePartsEn.append("stop monitoring \(runningCount) running service(s)")
+        }
+        if enabledTaskCount > 0 {
+            activePartsZh.append("暂停 \(enabledTaskCount) 个已启用的定时任务调度")
+            activePartsEn.append("pause \(enabledTaskCount) enabled scheduled task(s)")
+        }
+        if tunnelCount > 0 {
+            activePartsZh.append("切断 \(tunnelCount) 个公网映射")
+            activePartsEn.append("close \(tunnelCount) public tunnel(s)")
+        }
+
+        let hasActiveWork = !activePartsZh.isEmpty
         let monitoringSummary: String = {
-            if runningCount > 0 && tunnelCount > 0 {
+            if hasActiveWork {
                 return L(
-                    "退出应用将停止对 \(runningCount) 个运行中服务的守护监控，并切断 \(tunnelCount) 个公网映射。",
-                    "Quitting will stop monitoring \(runningCount) running service(s) and close \(tunnelCount) public tunnel(s)."
-                )
-            } else if runningCount > 0 {
-                return L(
-                    "退出应用将停止对 \(runningCount) 个运行中服务的守护监控。",
-                    "Quitting will stop monitoring \(runningCount) running service(s)."
-                )
-            } else if tunnelCount > 0 {
-                return L(
-                    "退出应用将切断 \(tunnelCount) 个公网映射。",
-                    "Quitting will close \(tunnelCount) public tunnel(s)."
+                    "退出应用将\(activePartsZh.joined(separator: "，并"))。",
+                    "Quitting will \(activePartsEn.joined(separator: ", and "))."
                 )
             } else {
                 return L(
@@ -374,7 +390,7 @@ struct QuitPrompt: Equatable {
                 ? L("主控制面板", "the main panel")
                 : L("当前窗口", "the open windows")
 
-            if runningCount > 0 || tunnelCount > 0 {
+            if hasActiveWork {
                 message = "\(busyPrefix)\(monitoringSummary)\n\n" + L(
                     "如果只是想关掉\(target)，请选择「\(closeTitle)」，ServiceHub 会继续在菜单栏运行。",
                     "If you only want to dismiss \(target), choose \"\(closeTitle)\" to keep ServiceHub running in the menu bar."

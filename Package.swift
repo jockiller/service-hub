@@ -19,6 +19,14 @@ let package = Package(
                 .product(name: "Yams", package: "Yams")
             ],
             path: "Sources/ServiceHub"
+        ),
+        .testTarget(
+            name: "ServiceHubTests",
+            dependencies: [
+                "ServiceHub",
+                .product(name: "Yams", package: "Yams")
+            ],
+            path: "Tests/ServiceHubTests"
         )
     ]
 )

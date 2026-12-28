@@ -7,7 +7,9 @@ public final class ServiceStore: ObservableObject {
 
     @Published public var services: [Service] = []
     @Published public var groups: [ServiceGroup] = []
+    @Published public var scheduledTasks: [ScheduledTask] = []
     @Published public var selectedServiceId: String?
+    @Published public var selectedTaskId: String?
 
     private let fileManager = FileManager.default
 
@@ -52,7 +54,11 @@ public final class ServiceStore: ObservableObject {
             let config = try decoder.decode(ServiceConfigFile.self, from: data)
             self.groups = config.groups.sorted(by: { $0.order < $1.order })
             self.services = config.services
-            AppLogger.log("[ServiceStore] 成功加载配置文件 (\(config.groups.count) 个分组, \(config.services.count) 个服务): \(currentURL.path)")
+            self.scheduledTasks = config.scheduledTasks
+            if self.selectedTaskId == nil {
+                self.selectedTaskId = config.scheduledTasks.first?.id
+            }
+            AppLogger.log("[ServiceStore] 成功加载配置文件 (\(config.groups.count) 个分组, \(config.services.count) 个服务, \(config.scheduledTasks.count) 个定时任务): \(currentURL.path)")
         } catch {
             AppLogger.log("[-] 加载配置文件失败: \(error.localizedDescription)")
         }
@@ -65,7 +71,7 @@ public final class ServiceStore: ObservableObject {
             try? fileManager.createDirectory(at: dir, withIntermediateDirectories: true)
         }
 
-        let config = ServiceConfigFile(version: 2, groups: groups, services: services)
+        let config = ServiceConfigFile(version: 3, groups: groups, services: services, scheduledTasks: scheduledTasks)
         do {
             let encoder = YAMLEncoder()
             let yamlString = try encoder.encode(config)
@@ -83,7 +89,7 @@ public final class ServiceStore: ObservableObject {
         }
 
         if migrateExisting {
-            let config = ServiceConfigFile(version: 2, groups: groups, services: services)
+            let config = ServiceConfigFile(version: 3, groups: groups, services: services, scheduledTasks: scheduledTasks)
             let encoder = YAMLEncoder()
             let yamlString = try encoder.encode(config)
             try yamlString.write(to: newURL, atomically: true, encoding: .utf8)
@@ -134,6 +140,52 @@ public final class ServiceStore: ObservableObject {
         let config = try decoder.decode(ServiceConfigFile.self, from: data)
         self.groups = config.groups.sorted(by: { $0.order < $1.order })
         self.services = config.services
+        self.scheduledTasks = config.scheduledTasks
+        if let sel = selectedTaskId, !scheduledTasks.contains(where: { $0.id == sel }) {
+            selectedTaskId = scheduledTasks.first?.id
+        } else if selectedTaskId == nil {
+            selectedTaskId = scheduledTasks.first?.id
+        }
+        save()
+    }
+
+    // MARK: - Scheduled Task Management
+
+    public func addTask(_ task: ScheduledTask) {
+        scheduledTasks.removeAll(where: { $0.id == task.id })
+        scheduledTasks.append(task)
+        save()
+        selectedTaskId = task.id
+    }
+
+    public func updateTask(_ task: ScheduledTask) {
+        if let idx = scheduledTasks.firstIndex(where: { $0.id == task.id }) {
+            scheduledTasks[idx] = task
+            save()
+        }
+    }
+
+    public func removeTask(id: String) {
+        scheduledTasks.removeAll(where: { $0.id == id })
+        if selectedTaskId == id {
+            selectedTaskId = scheduledTasks.first?.id
+        }
+        save()
+    }
+
+    public func setTaskEnabled(id: String, enabled: Bool) {
+        guard let idx = scheduledTasks.firstIndex(where: { $0.id == id }) else { return }
+        guard scheduledTasks[idx].enabled != enabled else { return }
+        scheduledTasks[idx].enabled = enabled
+        save()
+    }
+
+    public func moveTask(taskId: String, targetTaskId: String) {
+        guard let sourceIdx = scheduledTasks.firstIndex(where: { $0.id == taskId }),
+              let targetIdx = scheduledTasks.firstIndex(where: { $0.id == targetTaskId }),
+              sourceIdx != targetIdx else { return }
+        let item = scheduledTasks.remove(at: sourceIdx)
+        scheduledTasks.insert(item, at: targetIdx)
         save()
     }
 

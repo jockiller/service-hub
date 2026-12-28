@@ -91,6 +91,11 @@ func timeoutSuffix() -> String {
     isEnglishUI() ? "Command timed out" : "命令执行超时"
 }
 
+/// ProcessRunner 手动取消提示
+func cancelledSuffix() -> String {
+    isEnglishUI() ? "Task cancelled by user" : "任务已被手动中止"
+}
+
 /// ProcessRunner 启动失败前缀
 func startFailedPrefix() -> String {
     isEnglishUI() ? "Start command failed: " : "启动命令失败: "

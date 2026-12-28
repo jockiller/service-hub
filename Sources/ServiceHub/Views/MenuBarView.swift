@@ -4,36 +4,62 @@ import SwiftUI
 struct MenuBarView: View {
     @ObservedObject var store = ServiceStore.shared
     @ObservedObject var supervisor = Supervisor.shared
+    @ObservedObject var scheduler = TaskScheduler.shared
     @ObservedObject var localization = Localization.shared
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var activeTab: MainWindowSection = .services
 
     var body: some View {
         ZStack {
             M3AmbientBackground()
 
             VStack(alignment: .leading, spacing: 0) {
-                // 顶栏：标题与状态概览
-                HStack {
-                    Image(systemName: "server.rack")
-                        .foregroundColor(.accentColor)
-                    Text(L("ServiceHub 服务列表", "ServiceHub Services"))
-                        .font(.system(size: 13, weight: .bold))
+                // 顶栏：模块切换与状态概览
+                HStack(spacing: 8) {
+                    HStack(spacing: 2) {
+                        menuTabButton(
+                            section: .services,
+                            title: L("服务", "Services"),
+                            icon: "server.rack",
+                            count: store.services.count
+                        )
+                        menuTabButton(
+                            section: .tasks,
+                            title: L("任务", "Tasks"),
+                            icon: "clock.badge.checkmark",
+                            count: store.scheduledTasks.count
+                        )
+                    }
+                    .padding(2.5)
+                    .background(ProTheme.innerContainerFill(colorScheme: colorScheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
 
                     Spacer()
 
-                    let runningCount = store.services.filter { supervisor.statuses[$0.id] == .running }.count
-                    Text(L("\(runningCount)/\(store.services.count) 运行中", "\(runningCount)/\(store.services.count) running"))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 2.5)
-                        .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
+                    if activeTab == .services {
+                        let runningCount = store.services.filter { supervisor.statuses[$0.id] == .running }.count
+                        Text(L("\(runningCount)/\(store.services.count) 运行中", "\(runningCount)/\(store.services.count) running"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
 
-                    Button(action: { Task { await supervisor.probeAllServices() } }) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.caption)
+                        Button(action: { Task { await supervisor.probeAllServices() } }) {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("重新检测状态", "Refresh Status"))
+                    } else {
+                        let enabledCount = store.scheduledTasks.filter(\.enabled).count
+                        Text(L("\(enabledCount)/\(store.scheduledTasks.count) 已启用", "\(enabledCount)/\(store.scheduledTasks.count) enabled"))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2.5)
+                            .background(Color.secondary.opacity(0.14), in: Capsule(style: .continuous))
                     }
-                    .buttonStyle(.plain)
-                    .help(L("重新检测状态", "Refresh Status"))
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
@@ -41,6 +67,7 @@ struct MenuBarView: View {
 
             Divider()
 
+            if activeTab == .services {
             // 核心列表：每条服务独立一个 item
             if store.services.isEmpty {
                 VStack(spacing: 6) {
@@ -104,6 +131,9 @@ struct MenuBarView: View {
                     }
                 }
                 .padding(12)
+            }
+            } else {
+                scheduledTasksListView
             }
 
             Divider()
@@ -229,6 +259,145 @@ struct MenuBarView: View {
     }
 
     private func openMainWindow() {
-        WindowManager.shared.openMainWindow()
+        WindowManager.shared.openMainWindow(section: activeTab)
+    }
+
+    @ViewBuilder
+    private func menuTabButton(section: MainWindowSection, title: String, icon: String, count: Int) -> some View {
+        let selected = activeTab == section
+        Button(action: {
+            withAnimation(.easeOut(duration: 0.14)) {
+                activeTab = section
+            }
+        }) {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 11, weight: selected ? .semibold : .medium))
+                Text("\(count)")
+                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                    .opacity(selected ? 0.9 : 0.65)
+            }
+            .foregroundColor(selected ? .white : .secondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                Group {
+                    if selected {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(Color.accentColor)
+                    }
+                }
+            )
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var scheduledTasksListView: some View {
+        if store.scheduledTasks.isEmpty {
+            VStack(spacing: 8) {
+                Text(L("尚未配置任何定时任务", "No scheduled tasks configured"))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Button(L("前往主面板新建任务", "Open Panel to Add Task")) {
+                    WindowManager.shared.openMainWindow(section: .tasks)
+                }
+                .proButton(tint: .accentColor, size: .mini)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 24)
+        } else if store.scheduledTasks.count <= 6 {
+            VStack(spacing: 8) {
+                ForEach(store.scheduledTasks) { task in
+                    taskItemView(task)
+                }
+            }
+            .padding(12)
+        } else {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(store.scheduledTasks) { task in
+                        taskItemView(task)
+                    }
+                }
+                .padding(12)
+            }
+            .frame(height: 360)
+        }
+    }
+
+    @ViewBuilder
+    private func taskItemView(_ task: ScheduledTask) -> some View {
+        let isRunning = scheduler.runningTaskIds.contains(task.id)
+        let lastRun = scheduler.lastRuns[task.id]
+        let nextDate = scheduler.nextRunDates[task.id]
+
+        HStack(spacing: 10) {
+            TaskIconView(task: task, size: 26)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(task.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(task.enabled ? .primary : .secondary)
+                    .lineLimit(1)
+
+                HStack(spacing: 5) {
+                    Text(task.schedule.summary)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+
+                    if isRunning {
+                        Text(L("执行中", "Running"))
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundColor(.blue)
+                    } else if task.enabled {
+                        Text("· \(TaskTimeFormatter.formatNextRun(nextDate, enabled: true, isOnce: task.schedule.mode == .once))")
+                            .font(.system(size: 9.5))
+                            .foregroundColor(.accentColor)
+                            .lineLimit(1)
+                    } else if let last = lastRun {
+                        StatusDotView(color: last.status.color, size: 5.5)
+                        Text(last.status.displayName)
+                            .font(.system(size: 9.5))
+                            .foregroundColor(last.status.color)
+                    }
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            Toggle("", isOn: Binding(
+                get: { task.enabled },
+                set: { store.setTaskEnabled(id: task.id, enabled: $0) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+
+            if isRunning {
+                if task.taskType == .serviceControl {
+                    ProgressView().controlSize(.small)
+                        .frame(width: 44)
+                } else {
+                    Button(L("中止", "Stop")) {
+                        scheduler.cancelTask(id: task.id)
+                    }
+                    .proButton(tint: .red)
+                    .controlSize(.small)
+                }
+            } else {
+                Button(L("执行", "Run")) {
+                    scheduler.runNow(task)
+                }
+                .proButton(tint: .accentColor)
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .proCard(statusColor: lastRun?.status.color, cornerRadius: 12)
     }
 }

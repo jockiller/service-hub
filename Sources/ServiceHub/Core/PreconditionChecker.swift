@@ -113,9 +113,15 @@ public final class PreconditionChecker {
     /// 检查服务的前置条件是否满足
     @MainActor
     public static func check(service: Service) async -> (isSatisfied: Bool, reason: String) {
-        let param = service.preconditionParam?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        await check(precondition: service.precondition, param: service.preconditionParam, label: service.name)
+    }
 
-        switch service.precondition {
+    /// 通用前置条件检测（服务与定时任务共享）
+    @MainActor
+    public static func check(precondition: PreconditionType, param rawParam: String?, label: String) async -> (isSatisfied: Bool, reason: String) {
+        let param = rawParam?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        switch precondition {
         case .none:
             return (true, L("就绪", "Ready"))
 
@@ -124,7 +130,7 @@ public final class PreconditionChecker {
             let cmd = "curl -sI -m 2 https://captive.apple.com/hotspot-detect.html >/dev/null 2>&1 || ping -c 1 -t 2 223.5.5.5 >/dev/null 2>&1"
             let res = await ProcessRunner.run(command: cmd, timeout: 3)
             let isOk = res.isSuccess
-            AppLogger.log("[Precondition] 检查服务「\(service.name)」网络连通性: \(isOk ? "已连通" : "未连通 (curl/ping 均未响应)")")
+            AppLogger.log("[Precondition] 检查「\(label)」网络连通性: \(isOk ? "已连通" : "未连通 (curl/ping 均未响应)")")
             return isOk ? (true, L("互联网已连通", "Internet connected")) : (false, L("等待外网连接", "Waiting for internet"))
 
         case .networkDisconnected:

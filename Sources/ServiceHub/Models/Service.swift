@@ -392,11 +392,18 @@ public struct ServiceConfigFile: Codable {
     public var version: Int
     public var groups: [ServiceGroup]
     public var services: [Service]
+    public var scheduledTasks: [ScheduledTask]
 
-    public init(version: Int = 2, groups: [ServiceGroup] = [], services: [Service] = []) {
+    public init(
+        version: Int = 3,
+        groups: [ServiceGroup] = [],
+        services: [Service] = [],
+        scheduledTasks: [ScheduledTask] = []
+    ) {
         self.version = version
         self.groups = groups
         self.services = services
+        self.scheduledTasks = scheduledTasks
     }
 
     public init(from decoder: Decoder) throws {
@@ -404,5 +411,6 @@ public struct ServiceConfigFile: Codable {
         self.version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
         self.groups = try container.decodeIfPresent([ServiceGroup].self, forKey: .groups) ?? []
         self.services = try container.decodeIfPresent([Service].self, forKey: .services) ?? []
+        self.scheduledTasks = try container.decodeIfPresent([ScheduledTask].self, forKey: .scheduledTasks) ?? []
     }
 }
